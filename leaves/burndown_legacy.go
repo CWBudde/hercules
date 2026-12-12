@@ -55,8 +55,8 @@ type LegacyBurndownAnalysis struct {
 	// single warning. See ConfigBurndownStrictBalances.
 	StrictBalances bool
 
-	// ExcludePathPatterns are the --lines-exclude-paths globs (as per path.Match). Changes whose
-	// source or destination path matches one of them are not tracked, as in LineHistory.
+	// ExcludePathPatterns are the --lines-exclude-paths globs (as per path.Match).
+	// A tracked source renamed into an excluded path is recorded as deleted.
 	ExcludePathPatterns []string
 
 	// balancesReported keeps the non-strict warning to one per analyser.
@@ -352,10 +352,6 @@ func (analyser *LegacyBurndownAnalysis) Consume(deps map[string]any) (map[string
 	}
 
 	for _, change := range treeDiffs {
-		if linehistory.IsExcludedPath(analyser.ExcludePathPatterns, change.From.Name, change.To.Name) {
-			continue
-		}
-
 		err := analyser.consumeLegacyTreeChange(change, author, cache, fileDiffs)
 		if err != nil {
 			return nil, err
@@ -613,6 +609,21 @@ func (analyser *LegacyBurndownAnalysis) consumeLegacyTreeChange(
 	cache map[plumbing.Hash]*items.CachedBlob,
 	fileDiffs map[string]items.FileDiffData,
 ) error {
+	patterns := analyser.ExcludePathPatterns
+	if linehistory.IsExcludedPath(patterns, change.From.Name, "") {
+		return nil
+	}
+
+	if linehistory.IsExcludedPath(patterns, "", change.To.Name) {
+		if analyser.files[change.From.Name] == nil {
+			return nil
+		}
+
+		// Treat a rename out of the tracked path set as deletion of its source.
+		// Passing only From makes handleDeletion remove the old name, not To.
+		return analyser.handleDeletion(&object.Change{From: change.From}, author, cache)
+	}
+
 	action, _ := change.Action()
 	switch action {
 	case merkletrie.Insert:

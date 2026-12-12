@@ -16,16 +16,22 @@ import (
 )
 
 func (analyser *LegacyBurndownAnalysis) Finalize() any {
-	globalHistory, lastTick := analyser.groupSparseHistory(analyser.globalHistory, -1)
-	fileHistories, fileOwnership := analyser.finalizeFiles(lastTick)
-	peopleHistories := analyser.finalizePeopleHistories(globalHistory, lastTick)
-
 	result := BurndownResult{
-		GlobalHistory: globalHistory, FileHistories: fileHistories, FileOwnership: fileOwnership,
-		PeopleHistories: peopleHistories, PeopleMatrix: analyser.finalizePeopleMatrix(),
 		tickSize: analyser.tickSize, reversedPeopleDict: analyser.reversedPeopleDict,
 		sampling: analyser.Sampling, granularity: analyser.Granularity,
 	}
+
+	// If all changes were excluded, there is no history to group, including for
+	// per-file or per-person output.
+	if len(analyser.globalHistory) == 0 {
+		return result
+	}
+
+	var lastTick int
+	result.GlobalHistory, lastTick = analyser.groupSparseHistory(analyser.globalHistory, -1)
+	result.FileHistories, result.FileOwnership = analyser.finalizeFiles(lastTick)
+	result.PeopleHistories = analyser.finalizePeopleHistories(result.GlobalHistory, lastTick)
+	result.PeopleMatrix = analyser.finalizePeopleMatrix()
 
 	err := analyser.checkBalances(&result, "legacy finalization")
 	if err != nil {
